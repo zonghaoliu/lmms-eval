@@ -123,6 +123,11 @@ class Sglang(lmms):
         if json_model_override_args is not None:
             kwargs["json_model_override_args"] = json_model_override_args
 
+        # check if kwargs contains "expert_distribution_recorder_mode"
+        if "expert_distribution_recorder_mode" in kwargs:
+            self.moe_recorder_mode = kwargs["expert_distribution_recorder_mode"]
+            eval_logger.info(f"Using MoE recorder with \"{self.moe_recorder_mode}\" mode")
+
         # MCP tools
         self.mcp_client = _build_mcp_client(mcp_server_path) if mcp_server_path else None
 
@@ -284,6 +289,9 @@ class Sglang(lmms):
         total_tokens = 0
         total_elapsed_time = 0
 
+        if self.moe_recorder_mode is not None:
+            self.client.start_expert_distribution_record()
+
         for batch_requests in batched_requests:
             # Prepare messages in parallel
             with ThreadPoolExecutor(max_workers=min(len(batch_requests), self.threads)) as executor:
@@ -329,6 +337,10 @@ class Sglang(lmms):
             assert len(response_text) == len(batch_requests)
             res.extend(GenerationResult(text=text, token_counts=TokenCounts(output_tokens=tok)) for text, tok in zip(response_text, response_output_tokens))
             pbar.update(len(batch_requests))
+
+        if self.moe_recorder_mode is not None:
+            self.client.stop_expert_distribution_record()
+            self.client.dump_expert_distribution_record()
 
         avg_speed = total_tokens / total_elapsed_time if total_elapsed_time > 0 else 0
         log_metrics(total_gen_tokens=total_tokens, total_elapsed_time=total_elapsed_time, avg_speed=avg_speed)
